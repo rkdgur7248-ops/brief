@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>구도 가이드</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#000;overflow:hidden;
+font-family:-apple-system,'Malgun Gothic',sans-serif;color:#fff}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+video{width:100%;height:100%;object-fit:cover}
+#grid{position:fixed;inset:0;pointer-events:none}
+#level{position:fixed;top:env(safe-area-inset-top,12px);left:0;right:0;
+text-align:center;font-size:13px;padding-top:14px;
+text-shadow:0 1px 4px #000;transition:color .2s}
+#level.ok{color:#4ade80}
+#bar{position:fixed;bottom:0;left:0;right:0;
+padding:14px 12px calc(env(safe-area-inset-bottom,12px) + 14px);
+background:linear-gradient(transparent,rgba(0,0,0,.75) 40%)}
+.row{display:flex;gap:7px;justify-content:center;overflow-x:auto;
+margin-bottom:14px;scrollbar-width:none}
+.row::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;padding:8px 13px;border-radius:17px;font-size:13px;
+background:rgba(255,255,255,.14);border:none;color:#fff;backdrop-filter:blur(8px)}
+.chip.on{background:#fff;color:#000;font-weight:600}
+.ctrl{display:flex;align-items:center;justify-content:center;gap:30px}
+#shot{width:68px;height:68px;border-radius:50%;background:#fff;
+border:4px solid rgba(255,255,255,.35);background-clip:padding-box}
+#shot:active{transform:scale(.93)}
+.mini{width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.14);
+border:none;color:#fff;font-size:18px;backdrop-filter:blur(8px)}
+#msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
+padding:30px;text-align:center;font-size:15px;line-height:1.7;color:#9ca3af}
+</style>
+</head>
+<body>
+
+<div id="stage"><video id="v" playsinline autoplay muted></video></div>
+<svg id="grid"></svg>
+<div id="level">수평 —</div>
+
+<div id="msg"></div>
+
+<div id="bar">
+  <div class="row" id="modes"></div>
+  <div class="ctrl">
+    <button class="mini" id="flip">⟳</button>
+    <button id="shot"></button>
+    <button class="mini" id="save">↓</button>
+  </div>
+</div>
+
+<script>
+const V = document.getElementById('v');
+const G = document.getElementById('grid');
+const LV = document.getElementById('level');
+const MSG = document.getElementById('msg');
+
+/* ---- 오버레이 정의 ---- */
+const MODES = {
+  '3분할': w => {
+    let s = '';
+    for (const f of [1/3, 2/3]) {
+      s += line(f*w.w, 0, f*w.w, w.h) + line(0, f*w.h, w.w, f*w.h);
+    }
+    for (const x of [1/3, 2/3]) for (const y of [1/3, 2/3])
+      s += `<circle cx="${x*w.w}" cy="${y*w.h}" r="5" fill="rgba(255,255,255,.75)"/>`;
+    return s;
+  },
+  '황금비': w => {
+    let s = '';
+    for (const f of [0.382, 0.618]) {
+      s += line(f*w.w, 0, f*w.w, w.h) + line(0, f*w.h, w.w, f*w.h);
+    }
+    return s;
+  },
+  '중앙': w => line(w.w/2, 0, w.w/2, w.h) + line(0, w.h/2, w.w, w.h/2)
+    + `<circle cx="${w.w/2}" cy="${w.h/2}" r="34" fill="none"
+       stroke="rgba(255,255,255,.5)" stroke-width="1.2"/>`,
+  '대각선': w => line(0,0,w.w,w.h) + line(w.w,0,0,w.h),
+  '수평선': w => {
+    let s = '';
+    for (const f of [1/3, 1/2, 2/3]) s += line(0, f*w.h, w.w, f*w.h);
+    return s;
+  },
+  '없음': () => ''
+};
+
+function line(x1,y1,x2,y2){
+  return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"
+    stroke="rgba(255,255,255,.45)" stroke-width="1.2"/>`;
+}
+
+let mode = localStorage.getItem('mode') || '3분할';
+
+const modesEl = document.getElementById('modes');
+Object.keys(MODES).forEach(k => {
+  const b = document.createElement('button');
+  b.className = 'chip' + (k === mode ? ' on' : '');
+  b.textContent = k;
+  b.onclick = () => {
+    mode = k;
+    try { localStorage.setItem('mode', k); } catch(e){}
+    [...modesEl.children].forEach(c => c.classList.toggle('on', c.textContent === k));
+    draw();
+  };
+  modesEl.appendChild(b);
+});
+
+function draw(){
+  const w = { w: innerWidth, h: innerHeight };
+  G.setAttribute('viewBox', `0 0 ${w.w} ${w.h}`);
+  G.setAttribute('width', w.w);
+  G.setAttribute('height', w.h);
+  G.innerHTML = MODES[mode](w);
+}
+addEventListener('resize', draw);
+draw();
+
+/* ---- 카메라 ---- */
+let facing = 'environment', stream = null;
+
+async function start(){
+  try {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false
+    });
+    V.srcObject = stream;
+    MSG.style.display = 'none';
+  } catch (e) {
+    MSG.style.display = 'flex';
+    MSG.innerHTML = '카메라를 열 수 없습니다.<br><br>' +
+      '주소가 https 인지 확인하고,<br>브라우저가 물어보는 카메라 권한을 허용해 주세요.<br><br>' +
+      '<span style="font-size:12px;color:#6b7280">' + e.message + '</span>';
+  }
+}
+document.getElementById('flip').onclick = () => {
+  facing = facing === 'environment' ? 'user' : 'environment';
+  start();
+};
+start();
+
+/* ---- 수평계 ---- */
+function tilt(e){
+  let a = e.gamma;
+  if (a === null || a === undefined) return;
+  const d = Math.round(a);
+  const flat = Math.abs(d) <= 1;
+  LV.textContent = flat ? '수평 ✓' : (d > 0 ? `오른쪽으로 ${Math.abs(d)}°` : `왼쪽으로 ${Math.abs(d)}°`);
+  LV.classList.toggle('ok', flat);
+}
+if (typeof DeviceOrientationEvent !== 'undefined'
+    && typeof DeviceOrientationEvent.requestPermission === 'function') {
+  LV.textContent = '수평계 켜기 (터치)';
+  LV.style.pointerEvents = 'auto';
+  LV.onclick = async () => {
+    try {
+      const r = await DeviceOrientationEvent.requestPermission();
+      if (r === 'granted') addEventListener('deviceorientation', tilt);
+    } catch(e){}
+  };
+} else {
+  addEventListener('deviceorientation', tilt);
+}
+
+/* ---- 촬영 ---- */
+let lastShot = null;
+document.getElementById('shot').onclick = () => {
+  if (!V.videoWidth) return;
+  const c = document.createElement('canvas');
+  c.width = V.videoWidth; c.height = V.videoHeight;
+  const x = c.getContext('2d');
+  if (facing === 'user') { x.translate(c.width, 0); x.scale(-1, 1); }
+  x.drawImage(V, 0, 0);
+  lastShot = c.toDataURL('image/jpeg', 0.92);
+  document.body.style.background = '#fff';
+  setTimeout(() => document.body.style.background = '#000', 70);
+};
+document.getElementById('save').onclick = () => {
+  if (!lastShot) { LV.textContent = '먼저 촬영하세요'; return; }
+  const a = document.createElement('a');
+  a.href = lastShot;
+  a.download = 'photo_' + Date.now() + '.jpg';
+  a.click();
+};
+</script>
+</body>
+</html>
