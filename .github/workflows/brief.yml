@@ -1,0 +1,35 @@
+name: brief
+
+on:
+  schedule:
+    - cron: '0 23 * * 0-4'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: font
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-nanum
+          fc-cache -f
+          rm -rf ~/.cache/matplotlib
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet requests pandas matplotlib
+      - run: python stock_brief.py
+        env:
+          OUT_DIR: docs
+      - name: commit
+        run: |
+          git config user.name  "github-actions"
+          git config user.email "actions@github.com"
+          git add -A docs
+          git diff --staged --quiet || git commit -m "brief $(date +%Y-%m-%d)"
+          git push
