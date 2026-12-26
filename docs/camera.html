@@ -76,7 +76,7 @@ video,#draw{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
 </div>
 
 <div id="boot"><div class="spin"></div>
-  <p id="bootmsg">장면 인식 준비 중<br><span style="font-size:12px;color:#6b7280">처음 한 번만 받습니다</span></p>
+  <p id="bootmsg">카메라 여는 중</p>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
@@ -260,10 +260,25 @@ if(typeof DeviceOrientationEvent!=='undefined'&&
 }else addEventListener('deviceorientation',onTilt);
 
 /* ===================== 분석 루프 ===================== */
+let modelState='loading';      // loading | ready | failed
+const MKEY='indexeddb://cocossd-lite';
+
 (async()=>{
   await start();
-  try{ model=await cocoSsd.load({base:'lite_mobilenet_v2'}); }catch(e){console.warn(e);}
-  BOOT.style.display='none'; loop(); analyzeLoop();
+  BOOT.style.display='none';          // 카메라부터 바로 띄운다
+  loop(); analyzeLoop();              // 격자·비율틀·수평계는 지금부터 작동
+
+  // 모델은 뒤에서 조용히 — 저장된 게 있으면 즉시
+  try{
+    model=await cocoSsd.load({base:'lite_mobilenet_v2', modelUrl:MKEY});
+    modelState='ready';
+  }catch(e){
+    try{
+      model=await cocoSsd.load({base:'lite_mobilenet_v2'});
+      modelState='ready';
+      try{ await model.model.save(MKEY); }catch(_){}   // 다음 실행부터 즉시 로드
+    }catch(e2){ modelState='failed'; console.warn(e2); }
+  }
 })();
 
 async function analyzeLoop(){
@@ -552,7 +567,10 @@ function loop(){
     X.lineWidth=2*dpr;X.beginPath();X.moveTo(-W*.12,0);X.lineTo(W*.12,0);X.stroke();X.restore();
   }
 
-  TAG.textContent = R.rec
+  TAG.textContent = modelState==='loading'
+    ? '인식 엔진 받는 중 — 격자·수평·비율은 지금도 됩니다'
+    : modelState==='failed' ? '인식 엔진 실패 — 격자·수평만 작동'
+    : R.rec
     ? '📐 '+R.rec.n + (c.sub?' · '+ko(c.sub.c):'') + (cands.length>1?`  (${pickIdx+1}/${cands.length} 탭)`:'')
     : '장면 분석 중';
   AT.textContent=R.title; AX.textContent=R.text;
